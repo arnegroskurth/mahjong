@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#174a31">
+  <meta name="description" content="Mahjong-Solitär: Räume das Spielfeld ab, indem du Paare freier Steine findest.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Mahjong Solitär</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="buttons">
+      <button id="btn-new" title="Neues Spiel (N)">Neu</button>
+      <button id="btn-undo" title="Rückgängig (Z / Strg+Z)">Zurück</button>
+      <button id="btn-hint" title="Tipp (T)">Tipp</button>
+      <button id="btn-shuffle" title="Mischen (M)">Mischen</button>
+      <button id="btn-music" title="Musik an/aus (L)" aria-pressed="true">♫ Musik</button>
+    </div>
+    <div class="stats" aria-live="polite">
+      <span><b id="stat-tiles">144</b> Steine</span>
+      <span><b id="stat-moves">0</b> Züge</span>
+      <span id="stat-time">0:00</span>
+    </div>
+  </header>
+
+  <main id="wrap">
+    <div id="board" role="grid" aria-label="Mahjong-Spielfeld"></div>
+  </main>
+
+  <div id="overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+      <h2 id="dlg-title"></h2>
+      <p id="dlg-text"></p>
+      <div id="dlg-buttons" class="dlg-buttons"></div>
+    </div>
+  </div>
+
+  <div id="toast" role="status" hidden></div>
+
+  <script src="music.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
