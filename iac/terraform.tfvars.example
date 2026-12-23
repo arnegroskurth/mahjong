@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars and adjust.
+github_repository = "arnegroskurth/mahjong"
+github_branch     = "master"
+aws_region        = "eu-central-1"
+
+# Globally unique S3 bucket name (required).
+bucket_name = "mahjong-site-example"
+
+# Custom domain (required). Create the DNS records shown in the
+# certificate_validation_records and dns_record_to_create outputs at your
+# DNS provider.
+domain_name = "mahjong.example.com"
