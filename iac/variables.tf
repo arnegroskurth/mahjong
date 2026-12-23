@@ -23,7 +23,7 @@ variable "github_repository" {
 variable "github_branch" {
   description = "Branch whose workflow runs may deploy."
   type        = string
-  default     = "master"
+  default     = "main"
 }
 
 variable "domain_name" {
