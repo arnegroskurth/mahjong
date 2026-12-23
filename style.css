@@ -153,7 +153,15 @@ button:focus-visible { outline: 2px solid #ffd76a; outline-offset: 2px; }
 }
 
 /* Characters */
-.cn { font-size: calc(var(--tw) * .44); font-weight: 700; color: var(--ink); }
+/* Heavy sans-serif so the horizontal strokes of 一 二 三 stay clearly visible. */
+.cn {
+  font-family: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: calc(var(--tw) * .44);
+  font-weight: 900;
+  color: var(--ink);
+  -webkit-text-stroke: calc(var(--tw) * .018) currentColor;
+  paint-order: stroke fill;
+}
 .wan { font-size: calc(var(--tw) * .44); font-weight: 700; color: var(--red); margin-top: 6%; }
 
 /* Winds & dragons */
