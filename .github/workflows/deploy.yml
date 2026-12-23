@@ -25,13 +25,6 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Stage site files
-        run: |
-          mkdir -p dist
-          cp index.html style.css app.js music.js sw.js manifest.webmanifest dist/
-          cp -r icons dist/
-          find dist -type f | sort
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -42,15 +35,15 @@ jobs:
       - name: Upload to S3
         run: |
           # App files: browsers and the service worker always revalidate (cheap via ETag).
-          aws s3 sync dist/ "s3://$S3_BUCKET/" --delete \
+          aws s3 sync app/ "s3://$S3_BUCKET/" --delete \
             --exclude "icons/*" --exclude "*.webmanifest" \
             --cache-control "no-cache"
 
-          aws s3 cp dist/manifest.webmanifest "s3://$S3_BUCKET/manifest.webmanifest" \
+          aws s3 cp app/manifest.webmanifest "s3://$S3_BUCKET/manifest.webmanifest" \
             --content-type "application/manifest+json" \
             --cache-control "no-cache"
 
-          aws s3 sync dist/icons/ "s3://$S3_BUCKET/icons/" --delete \
+          aws s3 sync app/icons/ "s3://$S3_BUCKET/icons/" --delete \
             --cache-control "public, max-age=86400"
 
       - name: Invalidate CloudFront cache
