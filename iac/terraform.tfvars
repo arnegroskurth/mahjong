@@ -1,7 +1,11 @@
 # Copy to terraform.tfvars and adjust.
 github_repository = "arnegroskurth/mahjong"
 github_branch     = "main"
-aws_region        = "eu-central-1"
+# Numeric IDs used in GitHub's immutable OIDC subject claim:
+#   gh api repos/OWNER/REPO --jq '"\(.owner.id) \(.id)"'
+github_owner_id      = 5823621
+github_repository_id = 1509227052
+aws_region           = "eu-central-1"
 
 # Globally unique S3 bucket name (required).
 bucket_name = "de-arne-groskurth-mahjong"
