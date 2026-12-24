@@ -507,9 +507,12 @@ function newGame(id = G?.layout || DEFAULT_LAYOUT) {
   save();
 }
 
+/** True if the current game is unfinished and at least one pair has been removed. */
+const hasProgress = () => !!G && !G.won && G.tiles.some(t => t.r);
+
 /** Layout picker shown before every new game. */
 function chooseLayout() {
-  const inProgress = G && !G.won && G.history.length > 0;
+  const inProgress = hasProgress();
   const best = bestTimes();
   const grid = document.createElement('div');
   grid.className = 'layout-grid';
@@ -716,10 +719,11 @@ setInterval(() => {
 
 document.addEventListener('visibilitychange', () => { if (document.hidden && G) save(); });
 
-// Resume an unfinished game; otherwise let the player pick a layout.
+// Resume a game the player has already made progress in; otherwise start with
+// the layout picker (an untouched saved deal just stays behind the dialog).
 G = load();
 if (G) build();
-if (G && !G.won) {
+if (hasProgress()) {
   if (!availablePairs().length) noMoves();
 } else {
   chooseLayout();
