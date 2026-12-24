@@ -61,28 +61,94 @@ const keyOf = id => FACES[id].key;
 /* ================= Layouts ================= */
 // Coordinates are in half-tile units; every tile covers a 2×2 cell area.
 
-function wideLayout() {
-  const P = [];
-  const cx = 14;
-  [12, 8, 10, 12, 12, 10, 8, 12].forEach((w, r) => {
-    for (let i = 0; i < w; i++) P.push({ x: cx - w + 2 * i, y: 2 * r, z: 0 });
-  });
-  P.push({ x: 0, y: 7, z: 0 }, { x: 26, y: 7, z: 0 }, { x: 28, y: 7, z: 0 });
-  const square = (n, z) => {
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) P.push({ x: cx - n + 2 * c, y: 8 - n + 2 * r, z });
-  };
-  square(6, 1);
-  square(4, 2);
-  square(2, 3);
-  P.push({ x: 13, y: 7, z: 4 });
+/** Adds a cols×rows block of tiles at (x, y) on layer z, skipping occupied spots. */
+function block(P, x, y, cols, rows, z) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = { x: x + 2 * c, y: y + 2 * r, z };
+      if (!P.some(q => q.x === p.x && q.y === p.y && q.z === p.z)) P.push(p);
+    }
+  }
   return P;
 }
 
 const LAYOUTS = {
-  wide: wideLayout,
-  // Same shape turned sideways, for portrait screens.
-  tall: () => wideLayout().map(p => ({ x: p.y, y: p.x, z: p.z })),
+  classic: {
+    name: 'Klassisch',
+    build() {
+      const P = [];
+      const cx = 14;
+      [12, 8, 10, 12, 12, 10, 8, 12].forEach((w, r) => block(P, cx - w, 2 * r, w, 1, 0));
+      P.push({ x: 0, y: 7, z: 0 }, { x: 26, y: 7, z: 0 }, { x: 28, y: 7, z: 0 });
+      block(P, cx - 6, 2, 6, 6, 1);
+      block(P, cx - 4, 4, 4, 4, 2);
+      block(P, cx - 2, 6, 2, 2, 3);
+      P.push({ x: 13, y: 7, z: 4 });
+      return P;
+    },
+  },
+  pyramid: {
+    name: 'Pyramide',
+    build() {
+      const P = [];
+      block(P, 0, 0, 8, 8, 0);
+      block(P, 2, 2, 6, 6, 1);
+      block(P, 4, 4, 4, 4, 2);
+      block(P, 6, 6, 2, 2, 3);
+      return P;
+    },
+  },
+  cross: {
+    name: 'Kreuz',
+    build() {
+      const P = [];
+      block(P, 0, 8, 12, 4, 0);
+      block(P, 8, 0, 4, 12, 0);
+      block(P, 4, 10, 8, 2, 1);
+      block(P, 10, 4, 2, 8, 1);
+      block(P, 10, 10, 2, 2, 2);
+      return P;
+    },
+  },
+  fortress: {
+    name: 'Festung',
+    build() {
+      const P = [];
+      block(P, 0, 0, 10, 6, 0);
+      // Walls on the outer ring, towers on the corners.
+      for (let r = 0; r < 6; r++)
+        for (let c = 0; c < 10; c++)
+          if (r === 0 || r === 5 || c === 0 || c === 9) P.push({ x: 2 * c, y: 2 * r, z: 1 });
+      for (const [x, y] of [[0, 0], [18, 0], [0, 10], [18, 10]]) P.push({ x, y, z: 2 });
+      return P;
+    },
+  },
+  twins: {
+    name: 'Zwillinge',
+    build() {
+      const P = [];
+      block(P, 0, 0, 4, 6, 0);
+      block(P, 2, 2, 2, 4, 1);
+      block(P, 14, 0, 4, 6, 0);
+      block(P, 16, 2, 2, 4, 1);
+      block(P, 8, 4, 3, 2, 0); // bridge between the towers
+      return P;
+    },
+  },
 };
+const DEFAULT_LAYOUT = 'classic';
+
+/** Positions of a layout, optionally turned sideways for portrait screens. */
+function layoutPositions(id, rotated) {
+  const P = LAYOUTS[id].build();
+  return rotated ? P.map(p => ({ x: p.y, y: p.x, z: p.z })) : P;
+}
+
+/** Face ids for a board of `count` tiles: the full set, or random matching pairs from it. */
+function faceSetFor(count) {
+  if (count === 144) return fullSet();
+  return makePairs(fullSet()).slice(0, count / 2).flat();
+}
 
 /* ================= Rules ================= */
 
@@ -153,13 +219,14 @@ function solvableAssignment(tiles, indices, faceIds, attempts = 400) {
 /* ================= State ================= */
 
 const STORE_KEY = 'mahjong-solitaire-game-v1';
-const BEST_KEY = 'mahjong-solitaire-best-v1';
+const BEST_KEY = 'mahjong-solitaire-best-v2';      // { layoutId: seconds }
+const OLD_BEST_KEY = 'mahjong-solitaire-best-v1';  // single best time (classic layout)
 
 const $ = s => document.querySelector(s);
 const board = $('#board');
 const wrap = $('#wrap');
 
-let G = null;        // { layout, tiles: [{x,y,z,f,r}], history, elapsed, started, won }
+let G = null;        // { layout, rotated, tiles: [{x,y,z,f,r}], history, elapsed, started, won }
 let els = [];        // DOM element per tile
 let sel = -1;        // selected tile index
 let hintTimer = 0;
@@ -188,13 +255,35 @@ function save() {
 function load() {
   try {
     const g = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (g && Array.isArray(g.tiles) && g.tiles.length === 144 && g.tiles.every(t => FACES[t.f]) && LAYOUTS[g.layout]) return g;
+    if (!g || !Array.isArray(g.tiles)) return null;
+    // Games saved before layouts were selectable.
+    if (g.layout === 'wide' || g.layout === 'tall') {
+      g.rotated = g.layout === 'tall';
+      g.layout = 'classic';
+    }
+    if (LAYOUTS[g.layout] && g.tiles.length === LAYOUTS[g.layout].build().length && g.tiles.every(t => FACES[t.f])) return g;
   } catch { /* ignore */ }
   return null;
 }
 
-function bestTime() {
-  try { return +localStorage.getItem(BEST_KEY) || 0; } catch { return 0; }
+/** Best times per layout id, in seconds. */
+function bestTimes() {
+  let best = {};
+  try {
+    best = JSON.parse(localStorage.getItem(BEST_KEY)) || {};
+    const old = +localStorage.getItem(OLD_BEST_KEY);
+    if (old && !best.classic) best.classic = old;
+  } catch { /* ignore */ }
+  return best;
+}
+
+function saveBestTime(layoutId, seconds) {
+  const best = bestTimes();
+  best[layoutId] = seconds;
+  try {
+    localStorage.setItem(BEST_KEY, JSON.stringify(best));
+    localStorage.removeItem(OLD_BEST_KEY);
+  } catch { /* ignore */ }
 }
 
 /* ================= Rendering ================= */
@@ -227,14 +316,10 @@ function tileWidthFor(tiles, w, h) {
   return Math.min(w / (cols + depthUnits), h / (rows * ASPECT + depthUnits));
 }
 
-function bestLayout() {
+/** Whether a layout gets bigger tiles when turned sideways on this screen. */
+function prefersRotation(id) {
   const { w, h } = availableSize();
-  let best = 'wide', bestW = 0;
-  for (const [name, fn] of Object.entries(LAYOUTS)) {
-    const tw = tileWidthFor(fn(), w, h);
-    if (tw > bestW * 1.05) { best = name; bestW = tw; }
-  }
-  return best;
+  return tileWidthFor(layoutPositions(id, true), w, h) > tileWidthFor(layoutPositions(id, false), w, h) * 1.05;
 }
 
 function build() {
@@ -283,6 +368,29 @@ function fmtTime(s) {
   return `${m}:${String(sec).padStart(2, '0')}`;
 }
 
+/** A time difference in words, e.g. "14 Sekunden" or "1:05 Minuten". */
+function fmtDiff(s) {
+  if (s < 60) return s === 1 ? '1 Sekunde' : `${s} Sekunden`;
+  return `${fmtTime(s)} Minuten`;
+}
+
+const escapeHtml = str => str.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/** Small SVG picture of a layout, drawn the same way as the board. */
+function layoutPreview(P) {
+  const { cols, rows, maxZ } = extent(P);
+  const o = 0.35; // layer offset
+  const tiles = [...P].sort((a, b) => a.z - b.z || a.y - b.y || b.x - a.x);
+  const rects = tiles.map(p => {
+    const x = p.x + (p.z + 1) * o;
+    const y = p.y * ASPECT + (maxZ - p.z) * o;
+    const light = 72 + Math.round((p.z / Math.max(1, maxZ)) * 18);
+    return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="1.9" height="${(2 * ASPECT - 0.1).toFixed(2)}" rx="0.3" fill="hsl(45 55% ${light}%)" stroke="#8a7a4e" stroke-width="0.12"/>`;
+  }).join('');
+  const w = cols * 2 + (maxZ + 1) * o, h = rows * 2 * ASPECT + (maxZ + 1) * o;
+  return `<svg viewBox="-0.2 -0.2 ${(w + 0.4).toFixed(2)} ${(h + 0.4).toFixed(2)}" aria-hidden="true">${rects}</svg>`;
+}
+
 function update() {
   G.tiles.forEach((t, i) => {
     els[i].classList.toggle('removed', t.r);
@@ -307,9 +415,21 @@ function refreshFaces(indices) {
 
 /* ================= Dialog & toast ================= */
 
-function showDialog(title, text, buttons) {
+let dialogDismissable = true;
+
+/**
+ * Shows the modal dialog. Options: `content` (extra element below the text),
+ * `wide` (wider box), `dismissable` (Escape closes it; default true).
+ */
+function showDialog(title, text, buttons, { content = null, wide = false, dismissable = true } = {}) {
   $('#dlg-title').textContent = title;
   $('#dlg-text').textContent = text;
+  const extra = $('#dlg-content');
+  extra.textContent = '';
+  if (content) extra.appendChild(content);
+  $('#overlay .dialog').classList.toggle('wide', wide);
+  dialogDismissable = dismissable;
+
   const box = $('#dlg-buttons');
   box.textContent = '';
   buttons.forEach(({ label, action, primary }) => {
@@ -320,7 +440,7 @@ function showDialog(title, text, buttons) {
     box.appendChild(b);
   });
   $('#overlay').hidden = false;
-  (box.querySelector('.primary') || box.firstChild)?.focus();
+  (extra.querySelector('.current') || box.querySelector('.primary') || extra.querySelector('button') || box.firstChild)?.focus();
 }
 
 function hideDialog() { $('#overlay').hidden = true; }
@@ -337,29 +457,42 @@ function toast(msg) {
 
 /* ================= Game actions ================= */
 
-function newGame() {
+function newGame(id = G?.layout || DEFAULT_LAYOUT) {
   hideDialog();
   Fireworks.stop();
-  const name = bestLayout();
-  const tiles = LAYOUTS[name]().map(p => ({ ...p, f: null, r: false }));
-  const assign = solvableAssignment(tiles, tiles.map((_, i) => i), fullSet());
+  const rotated = prefersRotation(id);
+  const tiles = layoutPositions(id, rotated).map(p => ({ ...p, f: null, r: false }));
+  const assign = solvableAssignment(tiles, tiles.map((_, i) => i), faceSetFor(tiles.length));
   if (!assign) { toast('Das Spielfeld konnte nicht ausgeteilt werden – bitte erneut versuchen.'); return; }
   assign.forEach((f, i) => { tiles[i].f = f; });
-  G = { layout: name, tiles, history: [], elapsed: 0, started: false, won: false };
+  G = { layout: id, rotated, tiles, history: [], elapsed: 0, started: false, won: false };
   sel = -1;
   build();
   save();
 }
 
-function confirmNewGame() {
-  if (G && G.history.length && !G.won) {
-    showDialog('Neues Spiel?', 'Das aktuelle Spiel geht dabei verloren.', [
-      { label: 'Abbrechen' },
-      { label: 'Neues Spiel', action: newGame, primary: true },
-    ]);
-  } else {
-    newGame();
+/** Layout picker shown before every new game. */
+function chooseLayout() {
+  const inProgress = G && !G.won && G.history.length > 0;
+  const best = bestTimes();
+  const grid = document.createElement('div');
+  grid.className = 'layout-grid';
+  for (const [id, L] of Object.entries(LAYOUTS)) {
+    const P = L.build();
+    const layers = extent(P).maxZ + 1;
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'layout-card' + ((G?.layout || DEFAULT_LAYOUT) === id ? ' current' : '');
+    card.innerHTML = `${layoutPreview(P)}
+      <span class="layout-name">${escapeHtml(L.name)}</span>
+      <span class="layout-meta">${P.length} Steine · ${layers} ${layers === 1 ? 'Ebene' : 'Ebenen'}</span>
+      <span class="layout-best">${best[id] ? `Bestzeit ${fmtTime(best[id])}` : 'Noch nicht gelöst'}</span>`;
+    card.onclick = () => newGame(id);
+    grid.appendChild(card);
   }
+  showDialog('Layout wählen', inProgress ? 'Das aktuelle Spiel geht dabei verloren.' : '',
+    G ? [{ label: 'Abbrechen' }] : [],
+    { content: grid, wide: true, dismissable: !!G });
 }
 
 function clearHint() {
@@ -418,7 +551,7 @@ function shuffle() {
 function noMoves() {
   showDialog('Keine Züge mehr', 'Es gibt keine passenden freien Paare mehr. Mische die restlichen Steine, nimm Züge zurück oder beginne neu.', [
     { label: 'Zurück', action: undo },
-    { label: 'Neues Spiel', action: newGame },
+    { label: 'Neues Spiel', action: chooseLayout },
     { label: 'Mischen', action: shuffle, primary: true },
   ]);
 }
@@ -426,16 +559,32 @@ function noMoves() {
 function win() {
   G.won = true;
   sel = -1;
-  const prev = bestTime();
-  const isBest = !prev || G.elapsed < prev;
-  if (isBest) try { localStorage.setItem(BEST_KEY, G.elapsed); } catch { /* ignore */ }
+  const time = G.elapsed;
+  const prev = bestTimes()[G.layout] || 0;
+  const isBest = !prev || time < prev;
+  if (isBest) saveBestTime(G.layout, time);
   update();
   save();
   Fireworks.start(6000);
+
+  let delta;
+  if (!prev) delta = '<div class="result-delta better">Erste Bestzeit für dieses Layout!</div>';
+  else if (time < prev) delta = `<div class="result-delta better">Neue Bestzeit – ${fmtDiff(prev - time)} schneller!</div>`;
+  else if (time === prev) delta = '<div class="result-delta">Genau deine Bestzeit.</div>';
+  else delta = `<div class="result-delta worse">${fmtDiff(time - prev)} langsamer als deine Bestzeit.</div>`;
+
+  const result = document.createElement('div');
+  result.className = 'result';
+  result.innerHTML = `
+    <div class="result-row"><span>Diese Runde</span><b>${fmtTime(time)}</b></div>
+    ${prev ? `<div class="result-row"><span>${isBest ? 'Bisherige Bestzeit' : 'Bestzeit'}</span><b>${fmtTime(prev)}</b></div>` : ''}
+    ${delta}`;
+
   // Let the first rockets burst before the dialog appears.
-  setTimeout(() => showDialog('Geschafft! 🎉',
-    `Zeit: ${fmtTime(G.elapsed)}` + (isBest ? ' – neue Bestzeit!' : ` (Bestzeit ${fmtTime(prev)})`),
-    [{ label: 'Nochmal spielen', action: newGame, primary: true }]), 1500);
+  setTimeout(() => showDialog(isBest ? 'Neue Bestzeit! 🏆' : 'Geschafft! 🎉',
+    `Layout: ${LAYOUTS[G.layout].name}`,
+    [{ label: 'Neues Spiel', action: chooseLayout, primary: true }],
+    { content: result }), 1500);
 }
 
 function afterMatch() {
@@ -483,7 +632,7 @@ board.addEventListener('click', e => {
   if (el) onTile(+el.dataset.i);
 });
 
-$('#btn-new').onclick = confirmNewGame;
+$('#btn-new').onclick = chooseLayout;
 $('#btn-undo').onclick = undo;
 $('#btn-hint').onclick = hint;
 $('#btn-shuffle').onclick = shuffle;
@@ -502,13 +651,13 @@ syncMusicButton();
 
 document.addEventListener('keydown', e => {
   if (dialogOpen()) {
-    if (e.key === 'Escape') hideDialog();
+    if (e.key === 'Escape' && dialogDismissable) hideDialog();
     return;
   }
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (k === 'n') confirmNewGame();
+  if (k === 'n') chooseLayout();
   else if (k === 'z') undo();
   else if (k === 't') hint();
   else if (k === 'm') shuffle();
@@ -531,12 +680,13 @@ setInterval(() => {
 
 document.addEventListener('visibilitychange', () => { if (document.hidden && G) save(); });
 
+// Resume an unfinished game; otherwise let the player pick a layout.
 G = load();
-if (G) {
-  build();
-  if (!G.won && !availablePairs().length) noMoves();
+if (G) build();
+if (G && !G.won) {
+  if (!availablePairs().length) noMoves();
 } else {
-  newGame();
+  chooseLayout();
 }
 
 if ('serviceWorker' in navigator) {
