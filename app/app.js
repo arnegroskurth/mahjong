@@ -339,6 +339,7 @@ function toast(msg) {
 
 function newGame() {
   hideDialog();
+  Fireworks.stop();
   const name = bestLayout();
   const tiles = LAYOUTS[name]().map(p => ({ ...p, f: null, r: false }));
   const assign = solvableAssignment(tiles, tiles.map((_, i) => i), fullSet());
@@ -382,6 +383,7 @@ function hint() {
 function undo() {
   const h = G.history.pop();
   if (!h) return;
+  Fireworks.stop();
   clearHint();
   sel = -1;
   G.won = false;
@@ -429,16 +431,21 @@ function win() {
   if (isBest) try { localStorage.setItem(BEST_KEY, G.elapsed); } catch { /* ignore */ }
   update();
   save();
+  Fireworks.start(6000);
+  // Let the first rockets burst before the dialog appears.
   setTimeout(() => showDialog('Geschafft! 🎉',
     `Zeit: ${fmtTime(G.elapsed)}` + (isBest ? ' – neue Bestzeit!' : ` (Bestzeit ${fmtTime(prev)})`),
-    [{ label: 'Nochmal spielen', action: newGame, primary: true }]), 350);
+    [{ label: 'Nochmal spielen', action: newGame, primary: true }]), 1500);
 }
 
 function afterMatch() {
   update();
   save();
   if (G.tiles.every(t => t.r)) win();
-  else if (!availablePairs().length) setTimeout(noMoves, 300);
+  else if (!availablePairs().length) {
+    // Re-check when the timer fires: the player may have shuffled or undone meanwhile.
+    setTimeout(() => { if (!G.won && !dialogOpen() && !availablePairs().length) noMoves(); }, 300);
+  }
 }
 
 function onTile(i) {
