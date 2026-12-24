@@ -13,7 +13,7 @@ const Music = (() => {
   const LOW = 3, HIGH = 12;        // flute range in scale degrees (A4 … F#6)
 
   let enabled = readPref();
-  let ctx = null, master = null, out = null, noiseBuf = null;
+  let ctx = null, master = null, out = null, sfx = null, noiseBuf = null;
   let timer = 0, nextTime = 0, queue = [], lastPhrase = null;
   let waitingForGesture = false;
 
@@ -38,6 +38,11 @@ const Music = (() => {
     master = ctx.createGain();
     master.gain.value = 0;
     master.connect(ctx.destination);
+    ctx.onstatechange = () => {
+      if (ctx.state === 'running') disarmGesture();
+      // Blocked autoplay or an iOS interruption: resume on the next tap.
+      else if (enabled && timer && !document.hidden) armGesture();
+    };
 
     // Synthetic hall reverb from decaying noise.
     const len = Math.floor(ctx.sampleRate * 3);
@@ -55,6 +60,15 @@ const Music = (() => {
     out.connect(reverb);
     reverb.connect(wet);
     wet.connect(master);
+
+    // Sound effects bypass the music fades; a little goes to the reverb.
+    sfx = ctx.createGain();
+    sfx.gain.value = 0.7;
+    sfx.connect(ctx.destination);
+    const sfxSend = ctx.createGain();
+    sfxSend.gain.value = 0.25;
+    sfx.connect(sfxSend);
+    sfxSend.connect(reverb);
 
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const n = noiseBuf.getChannelData(0);
@@ -157,6 +171,55 @@ const Music = (() => {
     }
   }
 
+  /* ---------- Sound effects ---------- */
+
+  /** Band-passed noise burst with a fast decay. */
+  function noiseHit(t, { freq, q, peak, attack, decay, sweepTo }) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = q;
+    bp.frequency.setValueAtTime(freq, t);
+    if (sweepTo) bp.frequency.exponentialRampToValueAtTime(sweepTo, t + attack + decay);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(sfx);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + attack + decay + 0.02);
+  }
+
+  /** Short woody "clack" of two stones knocking together. */
+  function clack(t, pitch, level) {
+    noiseHit(t, { freq: 2600 * pitch, q: 6, peak: 0.5 * level, attack: 0.002, decay: 0.035 });
+    const body = ctx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(1150 * pitch, t);
+    body.frequency.exponentialRampToValueAtTime(900 * pitch, t + 0.05);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.16 * level, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    body.connect(g);
+    g.connect(sfx);
+    body.start(t);
+    body.stop(t + 0.07);
+  }
+
+  /** Two stones sliding across the table and clicking together. */
+  function stonesMatched() {
+    const t = ctx.currentTime + 0.01;
+    const pitch = 0.92 + Math.random() * 0.16;
+    const slide = 0.09 + Math.random() * 0.04;
+    noiseHit(t, { freq: 1800 * pitch, q: 0.9, peak: 0.09, attack: 0.03, decay: slide, sweepTo: 900 * pitch });
+    clack(t + slide, pitch, 1);
+    clack(t + slide + 0.045 + Math.random() * 0.02, pitch * 1.06, 0.55);
+  }
+
   /* ---------- Melody ---------- */
 
   function newPhrase() {
@@ -211,10 +274,46 @@ const Music = (() => {
 
   /* ---------- Control ---------- */
 
+  // Events that count as a user activation on all platforms. Note that
+  // `pointerdown` from a touch does NOT unlock audio on iOS/WebKit.
+  const GESTURE_EVENTS = ['pointerup', 'touchend', 'click', 'keydown'];
+
+  function onGesture() {
+    disarmGesture();
+    start();
+  }
+
+  function armGesture() {
+    if (waitingForGesture) return;
+    waitingForGesture = true;
+    for (const ev of GESTURE_EVENTS) window.addEventListener(ev, onGesture, true);
+  }
+
+  function disarmGesture() {
+    if (!waitingForGesture) return;
+    waitingForGesture = false;
+    for (const ev of GESTURE_EVENTS) window.removeEventListener(ev, onGesture, true);
+  }
+
+  /** Starts (or resumes) playback; safe to call repeatedly. */
   function start() {
-    if (!enabled) return;
+    if (!enabled || document.hidden) return;
     if (!ctx) init();
-    ctx.resume();
+
+    // iOS: play as media so the ring/silent switch doesn't mute the music.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
+
+    if (ctx.state !== 'running') {
+      // Inside a gesture this unlocks audio (the silent buffer helps older iOS).
+      // Outside one, browsers may refuse; then we wait for the first tap.
+      const unlock = ctx.createBufferSource();
+      unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      unlock.connect(ctx.destination);
+      unlock.start(0);
+      ctx.resume().catch(() => {});
+      armGesture();
+    }
+
     if (!timer) {
       queue = [];
       nextTime = ctx.currentTime + 0.3;
@@ -226,44 +325,52 @@ const Music = (() => {
     master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 1.5);
   }
 
-  function stop() {
+  /** Stops playback: fades out, or cuts off at once (used when backgrounded). */
+  function stop(immediate = false) {
     if (!ctx) return;
     clearInterval(timer);
     timer = 0;
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
+    if (immediate) {
+      master.gain.setValueAtTime(0, now);
+      ctx.suspend();
+      return;
+    }
     master.gain.setValueAtTime(master.gain.value, now);
     master.gain.linearRampToValueAtTime(0, now + 0.6);
     setTimeout(() => { if (!timer) ctx.suspend(); }, 700);
   }
 
-  // Browsers only allow audio after a user gesture.
-  function armGesture() {
-    if (waitingForGesture) return;
-    waitingForGesture = true;
-    const go = () => {
-      waitingForGesture = false;
-      window.removeEventListener('pointerdown', go, true);
-      window.removeEventListener('keydown', go, true);
-      if (enabled && !document.hidden) start();
-    };
-    window.addEventListener('pointerdown', go, true);
-    window.addEventListener('keydown', go, true);
+  // Silence the music whenever the app leaves the foreground, resume on return.
+  function onHide() {
+    disarmGesture();
+    stop(true);
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stop();
-    else if (enabled && ctx) start();
+    if (document.hidden) onHide();
+    else start();
   });
+  window.addEventListener('pagehide', onHide);
+  window.addEventListener('pageshow', e => { if (e.persisted) start(); });
 
-  if (enabled) armGesture();
+  // Try to play right away; if autoplay is blocked, start() arms the first tap.
+  start();
 
   return {
     get enabled() { return enabled; },
+    /** Plays the "stones matched" effect (silent when sound is switched off). */
+    matched() {
+      if (!enabled || document.hidden) return;
+      if (!ctx) start();
+      if (ctx) stonesMatched();
+    },
     setEnabled(on) {
       enabled = on;
       writePref();
-      if (on) start(); else stop();
+      if (on) start();
+      else { disarmGesture(); stop(); }
     },
   };
 })();

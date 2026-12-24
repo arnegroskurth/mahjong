@@ -460,6 +460,7 @@ function onTile(i) {
     G.tiles[sel].r = G.tiles[i].r = true;
     G.history.push({ match: [sel, i] });
     sel = -1;
+    Music.matched();
     afterMatch();
     return;
   } else {
