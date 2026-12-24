@@ -329,10 +329,13 @@ let dealTimer = 0;
  * Drops the stones onto the board layer by layer, with a soft click for the
  * stones as they land. Input is ignored until the deal is finished.
  */
-function animateDeal() {
+function animateDeal(indices = G.tiles.map((_, i) => i)) {
   clearTimeout(dealTimer);
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  const order = G.tiles.map((_, i) => i)
+  board.classList.remove('dealing');
+  for (const el of els) { el.classList.remove('deal'); el.style.animationDelay = ''; }
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+  void board.offsetWidth; // restart the animation if a deal is still running
+  const order = [...indices]
     .sort((a, b) => G.tiles[a].z - G.tiles[b].z || G.tiles[a].y - G.tiles[b].y || G.tiles[a].x - G.tiles[b].x);
   const spread = Math.min(1300, Math.max(700, order.length * 9));
   const step = spread / order.length;
@@ -340,6 +343,7 @@ function animateDeal() {
   const landings = [];
   order.forEach((i, k) => {
     const delay = k * step;
+    els[i].classList.remove('flash');
     els[i].style.animationDelay = `${delay.toFixed(0)}ms`;
     els[i].classList.add('deal');
     if (k % clickEvery === 0) landings.push((delay + DEAL_ANIM_MS * 0.8) / 1000);
@@ -350,6 +354,7 @@ function animateDeal() {
     board.classList.remove('dealing');
     for (const el of els) { el.classList.remove('deal'); el.style.animationDelay = ''; }
   }, spread + DEAL_ANIM_MS + 50);
+  return true;
 }
 
 function build(dealing = false) {
@@ -438,12 +443,13 @@ function update() {
   $('#btn-undo').disabled = G.history.length === 0;
 }
 
-function refreshFaces(indices) {
+function refreshFaces(indices, flash = true) {
   for (const i of indices) {
     const f = FACES[G.tiles[i].f];
     els[i].innerHTML = `<div class="face">${f.html}</div>`;
     els[i].setAttribute('aria-label', f.label);
     els[i].classList.remove('flash');
+    if (!flash) continue;
     void els[i].offsetWidth; // restart animation
     els[i].classList.add('flash');
   }
@@ -582,7 +588,9 @@ function shuffle() {
   assign.forEach((f, i) => { G.tiles[i].f = f; });
   sel = -1;
   G.started = true;
-  refreshFaces(idx);
+  // Pick the remaining stones up and deal them again (flip them if motion is reduced).
+  refreshFaces(idx, false);
+  if (!animateDeal(idx)) refreshFaces(idx);
   update();
   save();
 }
