@@ -676,19 +676,66 @@ $('#btn-undo').onclick = undo;
 $('#btn-hint').onclick = hint;
 $('#btn-shuffle').onclick = shuffle;
 
+/* ----- Music popup: on/off switch and volume slider ----- */
+
 const musicBtn = $('#btn-music');
-function syncMusicButton() {
-  musicBtn.setAttribute('aria-pressed', String(Music.enabled));
+const musicPop = $('#music-pop');
+const musicOn = $('#music-on');
+const musicVolume = $('#music-volume');
+const musicVolumeOut = $('#music-volume-out');
+
+function syncMusicControls() {
   musicBtn.classList.toggle('off', !Music.enabled);
+  musicOn.checked = Music.enabled;
+  musicVolume.value = Math.round(Music.volume * 100);
+  musicVolume.disabled = !Music.enabled;
+  musicVolumeOut.textContent = `${musicVolume.value} %`;
 }
+
 function toggleMusic() {
   Music.setEnabled(!Music.enabled);
-  syncMusicButton();
+  syncMusicControls();
 }
-musicBtn.onclick = toggleMusic;
-syncMusicButton();
+
+const musicPopOpen = () => !musicPop.hidden;
+
+function placeMusicPop() {
+  const r = musicBtn.getBoundingClientRect();
+  const w = musicPop.offsetWidth;
+  musicPop.style.top = `${Math.round(r.bottom + 8)}px`;
+  musicPop.style.left = `${Math.round(Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8))}px`;
+}
+
+function openMusicPop() {
+  syncMusicControls();
+  musicPop.hidden = false;
+  musicBtn.setAttribute('aria-expanded', 'true');
+  placeMusicPop();
+  musicOn.focus();
+}
+
+function closeMusicPop(returnFocus = false) {
+  if (!musicPopOpen()) return;
+  musicPop.hidden = true;
+  musicBtn.setAttribute('aria-expanded', 'false');
+  if (returnFocus) musicBtn.focus();
+}
+
+musicBtn.onclick = () => (musicPopOpen() ? closeMusicPop() : openMusicPop());
+musicOn.onchange = () => { Music.setEnabled(musicOn.checked); syncMusicControls(); };
+musicVolume.oninput = () => { Music.setVolume(musicVolume.value / 100); syncMusicControls(); };
+
+// Close when tapping anywhere outside the popup or its button.
+document.addEventListener('pointerdown', e => {
+  if (musicPopOpen() && !musicPop.contains(e.target) && !musicBtn.contains(e.target)) closeMusicPop();
+});
+syncMusicControls();
 
 document.addEventListener('keydown', e => {
+  if (musicPopOpen()) {
+    if (e.key === 'Escape') closeMusicPop(true);
+    return; // keys go to the switch/slider while the popup is open
+  }
   if (dialogOpen()) {
     if (e.key === 'Escape' && dialogDismissable) hideDialog();
     return;
@@ -707,7 +754,10 @@ document.addEventListener('keydown', e => {
 let resizeRaf = 0;
 window.addEventListener('resize', () => {
   cancelAnimationFrame(resizeRaf);
-  resizeRaf = requestAnimationFrame(layout);
+  resizeRaf = requestAnimationFrame(() => {
+    layout();
+    if (musicPopOpen()) placeMusicPop();
+  });
 });
 
 setInterval(() => {

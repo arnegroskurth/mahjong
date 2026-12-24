@@ -6,6 +6,8 @@
  */
 const Music = (() => {
   const PREF_KEY = 'mahjong-music-v1';
+  const VOLUME_KEY = 'mahjong-music-volume-v1';
+  const MAX_GAIN = 0.6;            // music level at 100 % volume
   const BEAT = 60 / 63;            // slow, calm tempo
   const LOOKAHEAD = 0.6;           // seconds scheduled in advance
   const SCALE = [0, 2, 4, 7, 9];   // major pentatonic (gong mode)
@@ -13,6 +15,7 @@ const Music = (() => {
   const LOW = 3, HIGH = 12;        // flute range in scale degrees (A4 … F#6)
 
   let enabled = readPref();
+  let volume = readVolume();       // 0 … 1
   let ctx = null, master = null, out = null, sfx = null, noiseBuf = null;
   let timer = 0, nextTime = 0, queue = [], lastPhrase = null;
   let waitingForGesture = false;
@@ -23,6 +26,13 @@ const Music = (() => {
   function writePref() {
     try { localStorage.setItem(PREF_KEY, enabled ? 'on' : 'off'); } catch { /* ignore */ }
   }
+  function readVolume() {
+    try {
+      const v = parseFloat(localStorage.getItem(VOLUME_KEY));
+      return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.8;
+    } catch { return 0.8; }
+  }
+  const musicGain = () => MAX_GAIN * volume;
 
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -322,7 +332,7 @@ const Music = (() => {
     }
     master.gain.cancelScheduledValues(ctx.currentTime);
     master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
-    master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 1.5);
+    master.gain.linearRampToValueAtTime(musicGain(), ctx.currentTime + 1.5);
   }
 
   /** Stops playback: fades out, or cuts off at once (used when backgrounded). */
@@ -360,6 +370,18 @@ const Music = (() => {
 
   return {
     get enabled() { return enabled; },
+    get volume() { return volume; },
+    /** Sets the music volume (0 … 1); applied smoothly while playing. */
+    setVolume(v) {
+      volume = Math.max(0, Math.min(1, v));
+      try { localStorage.setItem(VOLUME_KEY, String(volume)); } catch { /* ignore */ }
+      if (ctx && timer) {
+        const now = ctx.currentTime;
+        master.gain.cancelScheduledValues(now);
+        master.gain.setValueAtTime(master.gain.value, now);
+        master.gain.setTargetAtTime(musicGain(), now, 0.05);
+      }
+    },
     /**
      * Soft clicks of stones being placed, at the given offsets in seconds
      * (silent when sound is switched off).

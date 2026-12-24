@@ -21,7 +21,7 @@
       <button id="btn-undo" title="Rückgängig (Z / Strg+Z)">Zurück</button>
       <button id="btn-hint" title="Tipp (T)">Tipp</button>
       <button id="btn-shuffle" title="Mischen (M)">Mischen</button>
-      <button id="btn-music" title="Musik an/aus (L)" aria-pressed="true">♫ Musik</button>
+      <button id="btn-music" title="Musik-Einstellungen (L: an/aus)" aria-haspopup="dialog" aria-expanded="false" aria-controls="music-pop">♫ Musik</button>
     </div>
     <div class="stats" aria-live="polite">
       <span><b id="stat-tiles">144</b> Steine</span>
@@ -29,6 +29,18 @@
       <span id="stat-time">0:00</span>
     </div>
   </header>
+
+  <div id="music-pop" class="popover" role="dialog" aria-label="Musik-Einstellungen" hidden>
+    <label class="pop-row">
+      <span>Musik</span>
+      <input type="checkbox" id="music-on" class="switch" role="switch">
+    </label>
+    <label class="pop-row">
+      <span>Lautstärke</span>
+      <input type="range" id="music-volume" min="0" max="100" step="1">
+      <output id="music-volume-out" for="music-volume"></output>
+    </label>
+  </div>
 
   <main id="wrap">
     <div id="board" role="grid" aria-label="Mahjong-Spielfeld"></div>
