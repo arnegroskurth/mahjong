@@ -322,7 +322,39 @@ function prefersRotation(id) {
   return tileWidthFor(layoutPositions(id, true), w, h) > tileWidthFor(layoutPositions(id, false), w, h) * 1.05;
 }
 
-function build() {
+const DEAL_ANIM_MS = 280;   // duration of one stone's drop (matches style.css)
+let dealTimer = 0;
+
+/**
+ * Drops the stones onto the board layer by layer, with a soft click for the
+ * stones as they land. Input is ignored until the deal is finished.
+ */
+function animateDeal() {
+  clearTimeout(dealTimer);
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const order = G.tiles.map((_, i) => i)
+    .sort((a, b) => G.tiles[a].z - G.tiles[b].z || G.tiles[a].y - G.tiles[b].y || G.tiles[a].x - G.tiles[b].x);
+  const spread = Math.min(1300, Math.max(700, order.length * 9));
+  const step = spread / order.length;
+  const clickEvery = Math.ceil(order.length / 45);
+  const landings = [];
+  order.forEach((i, k) => {
+    const delay = k * step;
+    els[i].style.animationDelay = `${delay.toFixed(0)}ms`;
+    els[i].classList.add('deal');
+    if (k % clickEvery === 0) landings.push((delay + DEAL_ANIM_MS * 0.8) / 1000);
+  });
+  board.classList.add('dealing');
+  Music.dealt(landings);
+  dealTimer = setTimeout(() => {
+    board.classList.remove('dealing');
+    for (const el of els) { el.classList.remove('deal'); el.style.animationDelay = ''; }
+  }, spread + DEAL_ANIM_MS + 50);
+}
+
+function build(dealing = false) {
+  clearTimeout(dealTimer);
+  board.classList.remove('dealing');
   board.textContent = '';
   els = G.tiles.map((t, i) => {
     const el = document.createElement('div');
@@ -336,6 +368,7 @@ function build() {
   });
   layout();
   update();
+  if (dealing) animateDeal();
 }
 
 function layout() {
@@ -357,7 +390,10 @@ function layout() {
     // Higher layers shift up and right; thickness shows on the lower-left.
     el.style.left = (t.x / 2) * tw + (t.z + 1) * d + 'px';
     el.style.top = (t.y / 2) * th + (maxZ - t.z) * d + 'px';
-    el.style.zIndex = t.z * 1000 + t.y * 20 + (60 - t.x);
+    // Thickness shows on the lower-left, so stones further left or further down
+    // must be drawn on top. Weighting x and y equally keeps that true for
+    // half-row offsets too (e.g. the end stones of the classic layout).
+    el.style.zIndex = t.z * 1000 + (t.y - t.x) + 100;
     // Lower layers are slightly darker so the stacking is easy to read.
     el.style.filter = t.z < maxZ ? `brightness(${(0.86 + 0.14 * t.z / maxZ).toFixed(3)})` : '';
   });
@@ -467,7 +503,7 @@ function newGame(id = G?.layout || DEFAULT_LAYOUT) {
   assign.forEach((f, i) => { tiles[i].f = f; });
   G = { layout: id, rotated, tiles, history: [], elapsed: 0, started: false, won: false };
   sel = -1;
-  build();
+  build(true);
   save();
 }
 

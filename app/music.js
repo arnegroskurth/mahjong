@@ -360,6 +360,21 @@ const Music = (() => {
 
   return {
     get enabled() { return enabled; },
+    /**
+     * Soft clicks of stones being placed, at the given offsets in seconds
+     * (silent when sound is switched off).
+     */
+    dealt(offsets) {
+      if (!enabled || document.hidden || !offsets.length) return;
+      if (!ctx) start();
+      if (!ctx) return;
+      const t0 = ctx.currentTime + 0.02;
+      const last = offsets[offsets.length - 1] || 1;
+      offsets.forEach(o => {
+        const progress = o / last; // pitch rises slightly as the stack grows
+        clack(t0 + o, 0.86 + progress * 0.14 + Math.random() * 0.1, 0.2 + Math.random() * 0.12);
+      });
+    },
     /** Plays the "stones matched" effect (silent when sound is switched off). */
     matched() {
       if (!enabled || document.hidden) return;

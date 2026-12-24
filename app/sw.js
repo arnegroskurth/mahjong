@@ -1,5 +1,5 @@
 // Bump VERSION whenever app files change so clients pick up the new cache.
-const VERSION = 'v8';
+const VERSION = 'v10';
 const CACHE = `mahjong-${VERSION}`;
 const ASSETS = [
   './',

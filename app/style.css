@@ -121,6 +121,16 @@ button:focus-visible { outline: 2px solid #ffd76a; outline-offset: 2px; }
   transition: opacity .22s, transform .22s, visibility 0s .22s;
 }
 .tile.shake { animation: shake .3s; }
+/* New game: stones drop into place (delay set per stone in app.js). */
+.tile.deal { animation: deal 280ms cubic-bezier(.2, .7, .3, 1) backwards; }
+@keyframes deal {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--th) * -0.35);
+    scale: 1.06;
+  }
+}
+#board.dealing .tile { pointer-events: none; }
 @keyframes shake {
   0%, 100% { translate: 0; }
   25% { translate: -3px 0; }
@@ -366,6 +376,6 @@ button:focus-visible { outline: 2px solid #ffd76a; outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .tile, .tile.removed { transition: none; }
-  .tile.hint, .tile.shake, .tile.flash { animation: none; }
+  .tile.hint, .tile.shake, .tile.flash, .tile.deal { animation: none; }
   .tile.hint { background: linear-gradient(150deg, #c9f3d2 30%, #8fdca2); }
 }
